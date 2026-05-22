@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 type ActivityType = 'productive' | 'neutral' | 'unproductive';
 
@@ -37,14 +37,16 @@ interface User {
   password: string;
 }
 
-const AUTH_USERNAME = 'Icy__Minded';
-const AUTH_PASSWORD = 'Yash@1207';
-
 interface DailyHistory {
   date: string;
   productivity: number;
   activities: Record<string, Activity>;
+  todos: Todo[];
+  habits: Habit[];
 }
+
+const AUTH_USERNAME = 'Icy__Minded';
+const AUTH_PASSWORD = 'Yash@1207';
 
 const HOURS = [
   '5 AM',
@@ -68,44 +70,6 @@ const HOURS = [
   '11 PM',
 ];
 
-const INITIAL_ACTIVITIES: Record<string, Activity> = {
-  '7 AM': {
-    task: 'Terraform Learning',
-    type: 'productive',
-    subTasks: [
-      { title: 'Terraform Videos', minutes: 35 },
-      { title: 'AWS Notes', minutes: 25 },
-    ],
-  },
-  '8 AM': {
-    task: 'Instagram Reels',
-    type: 'unproductive',
-    subTasks: [
-      { title: 'Scrolling Reels', minutes: 25 },
-      { title: 'Watching YouTube', minutes: 20 },
-    ],
-  },
-};
-
-const INITIAL_HABITS: Habit[] = [
-  { name: 'Workout', done: true },
-  { name: 'Study', done: false },
-  { name: 'Drink Water', done: true },
-];
-
-const INITIAL_TODOS: Todo[] = [
-  {
-    task: 'Complete AWS Project',
-    priority: 'important',
-    completed: false,
-  },
-  {
-    task: 'Watch Anime',
-    priority: 'not important',
-    completed: false,
-  },
-];
-
 const INITIAL_REMINDERS: Reminder[] = [
   {
     title: 'Fill Hourly Tracker',
@@ -114,25 +78,26 @@ const INITIAL_REMINDERS: Reminder[] = [
     enabled: true,
     repeat: 'Hourly',
   },
-  {
-    title: 'Check Habit Tracker',
-    time: '10:00 PM',
-    type: 'Night Routine',
-    enabled: true,
-    repeat: 'Daily',
-  },
 ];
 
 export default function AnimeProductivityTracker() {
+  const formattedDate = new Date().toLocaleDateString('en-US', {
+    weekday: 'long',
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+  });
+
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
 
-  const [activityData, setActivityData] = useState(INITIAL_ACTIVITIES);
-  const [habitItems, setHabitItems] = useState(INITIAL_HABITS);
-  const [todoItems, setTodoItems] = useState(INITIAL_TODOS);
-  const [reminders, setReminders] = useState(INITIAL_REMINDERS);
+  const [activityData, setActivityData] = useState<Record<string, Activity>>({});
+  const [habitItems, setHabitItems] = useState<Habit[]>([]);
+  const [todoItems, setTodoItems] = useState<Todo[]>([]);
+  const [reminders, setReminders] = useState<Reminder[]>(INITIAL_REMINDERS);
   const [history, setHistory] = useState<DailyHistory[]>([]);
+  const [expandedHistory, setExpandedHistory] = useState<number | null>(null);
 
   const [activityHour, setActivityHour] = useState('5 AM');
   const [activityTask, setActivityTask] = useState('');
@@ -140,8 +105,10 @@ export default function AnimeProductivityTracker() {
   const [subTaskTitle, setSubTaskTitle] = useState('');
   const [subTaskMinutes, setSubTaskMinutes] = useState(25);
 
+  const [newHabit, setNewHabit] = useState('');
+
   const [newTask, setNewTask] = useState('');
-  const [newPriority, setNewPriority] = useState<'important' | 'not important'>('important');
+  const [newPriority] = useState<'important' | 'not important'>('important');
 
   const [reminderTitle, setReminderTitle] = useState('');
   const [reminderTime, setReminderTime] = useState('');
@@ -156,7 +123,15 @@ export default function AnimeProductivityTracker() {
     }
 
     if (savedHistory) {
-      setHistory(JSON.parse(savedHistory));
+      const parsed = JSON.parse(savedHistory);
+
+      const safeHistory = parsed.map((item: DailyHistory) => ({
+        ...item,
+        todos: Array.isArray(item.todos) ? item.todos : [],
+        habits: Array.isArray(item.habits) ? item.habits : [],
+      }));
+
+      setHistory(safeHistory);
     }
   }, []);
 
@@ -171,35 +146,34 @@ export default function AnimeProductivityTracker() {
   }, []);
 
   const sendBrowserNotification = (title: string, body: string) => {
-    if (
-      'Notification' in window &&
-      Notification.permission === 'granted'
-    ) {
+    if ('Notification' in window && Notification.permission === 'granted') {
       new Notification(title, {
         body,
-        icon: 'https://cdn-icons-png.flaticon.com/512/1827/1827301.png',
       });
     }
   };
 
+  const productivity = useMemo(() => {
+    const productive = Object.values(activityData).filter(
+      (item) => item.type === 'productive'
+    ).length;
+
+    const total = Object.keys(activityData).length;
+
+    return total ? Math.round((productive / total) * 100) : 0;
+  }, [activityData]);
+
   const handleLogin = () => {
-    if (!username || !password) {
-      alert('Enter username and password');
-      return;
-    }
-
     if (
-      username !== AUTH_USERNAME ||
-      password !== AUTH_PASSWORD
+      username === AUTH_USERNAME &&
+      password === AUTH_PASSWORD
     ) {
+      const user = { username, password };
+      localStorage.setItem('shadow-user', JSON.stringify(user));
+      setCurrentUser(user);
+    } else {
       alert('Invalid credentials');
-      return;
     }
-
-    const user = { username, password };
-
-    localStorage.setItem('shadow-user', JSON.stringify(user));
-    setCurrentUser(user);
   };
 
   const logout = () => {
@@ -208,7 +182,9 @@ export default function AnimeProductivityTracker() {
   };
 
   const addActivity = () => {
-    if (!activityTask) return;
+    if (!activityTask.trim()) {
+      return;
+    }
 
     const subTasks: SubActivity[] = subTaskTitle
       ? [{ title: subTaskTitle, minutes: subTaskMinutes }]
@@ -228,8 +204,34 @@ export default function AnimeProductivityTracker() {
     setSubTaskMinutes(25);
   };
 
+  const addHabit = () => {
+    if (!newHabit.trim()) {
+      return;
+    }
+
+    setHabitItems((prev) => [
+      {
+        name: newHabit,
+        done: false,
+      },
+      ...prev,
+    ]);
+
+    setNewHabit('');
+  };
+
+  const toggleHabit = (index: number) => {
+    setHabitItems((prev) =>
+      prev.map((habit, i) =>
+        i === index ? { ...habit, done: !habit.done } : habit
+      )
+    );
+  };
+
   const addTodo = () => {
-    if (!newTask) return;
+    if (!newTask.trim()) {
+      return;
+    }
 
     setTodoItems((prev) => [
       {
@@ -243,80 +245,10 @@ export default function AnimeProductivityTracker() {
     setNewTask('');
   };
 
-  useEffect(() => {
-    const interval = setInterval(() => {
-      const now = new Date();
-      const currentHour = now.getHours();
-      const currentMinute = now.getMinutes();
-
-      reminders.forEach((reminder) => {
-        if (!reminder.enabled) {
-          return;
-        }
-
-        if (
-          reminder.repeat === 'Hourly' &&
-          currentMinute === 0
-        ) {
-          sendBrowserNotification(
-            reminder.title,
-            'Hourly reminder from ShadowTrack'
-          );
-        }
-
-        if (
-          reminder.repeat === 'Daily' &&
-          reminder.time.includes(':')
-        ) {
-          const cleanedTime = reminder.time
-            .replace(' ', '')
-            .toUpperCase();
-
-          const splitByColon = cleanedTime.split(':');
-
-          if (splitByColon.length < 2) {
-            return;
-          }
-
-          let hour = Number(splitByColon[0]);
-
-          const minutePart = splitByColon[1];
-          const minute = Number(minutePart.slice(0, 2));
-          const period = minutePart.slice(2);
-
-          if (period === 'PM' && hour !== 12) {
-            hour += 12;
-          }
-
-          if (period === 'AM' && hour === 12) {
-            hour = 0;
-          }
-
-          if (
-            currentHour === hour &&
-            currentMinute === minute
-          ) {
-            sendBrowserNotification(
-              reminder.title,
-              'Scheduled reminder from ShadowTrack'
-            );
-          }
-        }
-      });
-    }, 60000);
-
-    return () => clearInterval(interval);
-  }, [reminders]);
-
-  const triggerQuickReminder = () => {
-    sendBrowserNotification(
-      'ShadowTrack Reminder',
-      'Update your hourly productivity tracker.'
-    );
-  };
-
   const addReminder = () => {
-    if (!reminderTitle || !reminderTime) return;
+    if (!reminderTitle || !reminderTime) {
+      return;
+    }
 
     setReminders((prev) => [
       {
@@ -329,21 +261,24 @@ export default function AnimeProductivityTracker() {
       ...prev,
     ]);
 
+    sendBrowserNotification('Reminder Created', reminderTitle);
+
     setReminderTitle('');
     setReminderTime('');
-
-    sendBrowserNotification(
-      'Reminder Created',
-      `${reminderTitle} reminder added successfully`
-    );
   };
 
-  const toggleHabit = (index: number) => {
-    setHabitItems((prev) =>
-      prev.map((habit, i) =>
-        i === index ? { ...habit, done: !habit.done } : habit
-      )
-    );
+  const saveCurrentDay = () => {
+    const today = new Date().toLocaleDateString();
+
+    const entry: DailyHistory = {
+      date: today,
+      productivity,
+      activities: activityData,
+      todos: todoItems,
+      habits: habitItems,
+    };
+
+    setHistory((prev) => [entry, ...prev]);
   };
 
   const toggleTodo = (index: number) => {
@@ -364,41 +299,6 @@ export default function AnimeProductivityTracker() {
     );
   };
 
-  const saveCurrentDay = () => {
-    const today = new Date().toLocaleDateString();
-
-    if (history.some((item) => item.date === today)) return;
-
-    const productive = Object.values(activityData).filter(
-      (item) => item.type === 'productive'
-    ).length;
-
-    const total = Object.keys(activityData).length;
-
-    const productivity = total
-      ? Math.round((productive / total) * 100)
-      : 0;
-
-    setHistory((prev) => [
-      {
-        date: today,
-        productivity,
-        activities: activityData,
-      },
-      ...prev,
-    ]);
-  };
-
-  const productivity = useMemo(() => {
-    const productive = Object.values(activityData).filter(
-      (item) => item.type === 'productive'
-    ).length;
-
-    const total = Object.keys(activityData).length;
-
-    return total ? Math.round((productive / total) * 100) : 0;
-  }, [activityData]);
-
   const getColor = (type: ActivityType) => {
     if (type === 'productive') {
       return 'border-green-500 bg-green-500/10';
@@ -414,7 +314,7 @@ export default function AnimeProductivityTracker() {
   if (!currentUser) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-black p-6 text-white">
-        <div className="w-full max-w-md rounded-3xl border border-purple-500/20 bg-zinc-950 p-8">
+        <div className="w-full max-w-md rounded-3xl bg-zinc-950 p-8">
           <h1 className="mb-6 text-center text-5xl font-bold text-purple-400">
             ShadowTrack
           </h1>
@@ -423,7 +323,7 @@ export default function AnimeProductivityTracker() {
             <input
               value={username}
               onChange={(e) => setUsername(e.target.value)}
-              placeholder="Username: Icy__Minded"
+              placeholder="Username"
               className="w-full rounded-xl bg-zinc-800 p-4"
             />
 
@@ -452,27 +352,16 @@ export default function AnimeProductivityTracker() {
       <div className="mx-auto max-w-7xl">
         <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
           <div>
+            <div className="mb-4 inline-flex rounded-2xl border border-purple-500/20 bg-black/30 px-4 py-2 text-sm text-purple-300">
+              {formattedDate}
+            </div>
+
             <h1 className="text-5xl font-bold text-purple-400">
               ShadowTrack
             </h1>
-
-            <p className="mt-2 text-zinc-400">
-              Welcome back, {currentUser.username}
-            </p>
-
-            <p className="mt-1 text-xs text-zinc-500">
-              Notifications enabled for browser reminders
-            </p>
           </div>
 
-          <div className="flex items-center gap-4 flex-wrap">
-            <button
-              onClick={triggerQuickReminder}
-              className="rounded-xl bg-cyan-600 px-4 py-2"
-            >
-              Test Notification
-            </button>
-
+          <div className="flex gap-3">
             <button
               onClick={saveCurrentDay}
               className="rounded-xl bg-green-600 px-4 py-2"
@@ -486,14 +375,14 @@ export default function AnimeProductivityTracker() {
             >
               Logout
             </button>
-
-            <div className="rounded-3xl border border-purple-500 bg-zinc-900 px-6 py-4">
-              <p className="text-sm text-zinc-400">Productivity</p>
-              <p className="text-4xl font-bold text-purple-400">
-                {productivity}%
-              </p>
-            </div>
           </div>
+        </div>
+
+        <div className="mb-6 rounded-3xl border border-purple-500/20 bg-zinc-950 p-6">
+          <p className="text-sm text-zinc-400">Productivity</p>
+          <p className="text-5xl font-bold text-purple-400">
+            {productivity}%
+          </p>
         </div>
 
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
@@ -574,10 +463,6 @@ export default function AnimeProductivityTracker() {
                             {entry.task}
                           </p>
 
-                          <p className="text-sm capitalize text-zinc-400">
-                            {entry.type}
-                          </p>
-
                           {entry.subTasks.length > 0 && (
                             <div className="mt-3 flex flex-wrap gap-2">
                               {entry.subTasks.map((subTask, index) => (
@@ -597,6 +482,63 @@ export default function AnimeProductivityTracker() {
                     </div>
                   );
                 })}
+              </div>
+            </div>
+
+            <div className="rounded-3xl bg-zinc-950 p-5">
+              <h2 className="mb-4 text-2xl font-semibold text-pink-300">
+                Habit Tracker
+              </h2>
+
+              <div className="mb-4 flex gap-3">
+                <input
+                  value={newHabit}
+                  onChange={(e) => setNewHabit(e.target.value)}
+                  placeholder="Add habit"
+                  className="flex-1 rounded-xl bg-zinc-800 p-3"
+                />
+
+                <button
+                  onClick={addHabit}
+                  className="rounded-xl bg-pink-600 px-4"
+                >
+                  Add
+                </button>
+              </div>
+
+              <div className="space-y-3">
+                {habitItems.length === 0 ? (
+                  <p className="text-zinc-500">No habits added</p>
+                ) : (
+                  habitItems.map((habit, index) => (
+                    <div
+                      key={`${habit.name}-${index}`}
+                      className="rounded-2xl bg-zinc-900 p-4"
+                    >
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-3">
+                          <input
+                            type="checkbox"
+                            checked={habit.done}
+                            onChange={() => toggleHabit(index)}
+                          />
+
+                          <p>{habit.name}</p>
+                        </div>
+
+                        <span
+                          className={`rounded-full px-3 py-1 text-xs ${
+                            habit.done
+                              ? 'bg-green-500/20 text-green-300'
+                              : 'bg-red-500/20 text-red-300'
+                          }`}
+                        >
+                          {habit.done ? 'Completed' : 'Pending'}
+                        </span>
+                      </div>
+                    </div>
+                  ))
+                )}
               </div>
             </div>
 
@@ -625,16 +567,22 @@ export default function AnimeProductivityTracker() {
                 {todoItems.map((todo, index) => (
                   <div
                     key={`${todo.task}-${index}`}
-                    className="rounded-3xl border border-zinc-800 bg-gradient-to-br from-zinc-900 to-black p-4"
+                    className="rounded-2xl bg-zinc-900 p-4"
                   >
-                    <div className="flex items-center gap-3">
-                      <input
-                        type="checkbox"
-                        checked={todo.completed}
-                        onChange={() => toggleTodo(index)}
-                      />
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-3">
+                        <input
+                          type="checkbox"
+                          checked={todo.completed}
+                          onChange={() => toggleTodo(index)}
+                        />
 
-                      <p>{todo.task}</p>
+                        <p>{todo.task}</p>
+                      </div>
+
+                      <span className="text-xs text-zinc-500">
+                        {todo.priority}
+                      </span>
                     </div>
                   </div>
                 ))}
@@ -651,21 +599,102 @@ export default function AnimeProductivityTracker() {
               {history.length === 0 ? (
                 <p className="text-zinc-500">No previous records saved yet.</p>
               ) : (
-                <div className="space-y-3 max-h-[400px] overflow-y-auto pr-2">
+                <div className="space-y-3">
                   {history.map((day, index) => (
                     <div
                       key={`${day.date}-${index}`}
-                      className="rounded-2xl border border-cyan-500/20 bg-zinc-900 p-4"
+                      className="rounded-2xl bg-zinc-900 p-4"
                     >
-                      <div className="mb-3 flex items-center justify-between">
-                        <p className="font-semibold text-cyan-300">
-                          {day.date}
-                        </p>
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <p className="font-semibold text-cyan-300">
+                            {day.date}
+                          </p>
 
-                        <span className="rounded-full bg-cyan-500/20 px-3 py-1 text-sm text-cyan-300">
-                          {day.productivity}%
-                        </span>
+                          <p className="text-sm text-zinc-500">
+                            Productivity: {day.productivity}%
+                          </p>
+                        </div>
+
+                        <button
+                          onClick={() =>
+                            setExpandedHistory(
+                              expandedHistory === index ? null : index
+                            )
+                          }
+                          className="rounded-xl bg-cyan-600 px-3 py-2 text-sm"
+                        >
+                          {expandedHistory === index ? 'Hide' : 'View'}
+                        </button>
                       </div>
+
+                      {expandedHistory === index && (
+                        <div className="mt-4 space-y-4">
+                          <div>
+                            <h3 className="mb-2 text-sm text-purple-300">
+                              Activities
+                            </h3>
+
+                            <div className="space-y-2">
+                              {Object.entries(day.activities).map(([hour, activity]) => (
+                                <div
+                                  key={hour}
+                                  className="rounded-xl bg-black/30 p-3"
+                                >
+                                  <p className="font-semibold">{hour}</p>
+                                  <p>{activity.task}</p>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+
+                          <div>
+                            <h3 className="mb-2 text-sm text-green-300">
+                              Saved Tasks
+                            </h3>
+
+                            {(day.todos || []).length > 0 ? (
+                              <div className="space-y-2">
+                                {(day.todos || []).map((todo, todoIndex) => (
+                                  <div
+                                    key={`${todo.task}-${todoIndex}`}
+                                    className="rounded-xl bg-black/30 p-3"
+                                  >
+                                    {todo.task}
+                                  </div>
+                                ))}
+                              </div>
+                            ) : (
+                              <p className="text-xs text-zinc-500">
+                                No tasks saved
+                              </p>
+                            )}
+                          </div>
+
+                          <div>
+                            <h3 className="mb-2 text-sm text-pink-300">
+                              Habit Progress
+                            </h3>
+
+                            {(day.habits || []).length > 0 ? (
+                              <div className="space-y-2">
+                                {(day.habits || []).map((habit, habitIndex) => (
+                                  <div
+                                    key={`${habit.name}-${habitIndex}`}
+                                    className="rounded-xl bg-black/30 p-3"
+                                  >
+                                    {habit.name}
+                                  </div>
+                                ))}
+                              </div>
+                            ) : (
+                              <p className="text-xs text-zinc-500">
+                                No habits saved
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -674,46 +703,10 @@ export default function AnimeProductivityTracker() {
 
             <div className="rounded-3xl bg-zinc-950 p-5">
               <h2 className="mb-4 text-2xl font-semibold text-purple-300">
-                Habit Tracker
+                Smart Reminders
               </h2>
 
               <div className="space-y-3">
-                {habitItems.map((habit, index) => (
-                  <div
-                    key={habit.name}
-                    className="flex items-center justify-between rounded-2xl bg-zinc-900 p-3"
-                  >
-                    <span>{habit.name}</span>
-
-                    <button
-                      onClick={() => toggleHabit(index)}
-                      className="rounded-full border border-zinc-700 px-3 py-1"
-                    >
-                      {habit.done ? 'Done' : 'Pending'}
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            <div className="rounded-3xl border border-purple-500/20 bg-zinc-950 p-5">
-              <div className="mb-5 flex items-center justify-between">
-                <div>
-                  <h2 className="text-2xl font-semibold text-purple-300">
-                    Smart Reminders
-                  </h2>
-
-                  <p className="mt-1 text-sm text-zinc-500">
-                    iPhone-style focus reminders
-                  </p>
-                </div>
-
-                <div className="rounded-full border border-purple-500/20 bg-black/30 px-4 py-2 text-sm text-purple-300">
-                  {reminders.filter((item) => item.enabled).length} Active
-                </div>
-              </div>
-
-              <div className="mb-5 grid grid-cols-1 gap-3 rounded-3xl border border-zinc-800 bg-black/20 p-4">
                 <input
                   value={reminderTitle}
                   onChange={(e) => setReminderTitle(e.target.value)}
@@ -744,58 +737,37 @@ export default function AnimeProductivityTracker() {
 
                 <button
                   onClick={addReminder}
-                  className="w-full rounded-2xl bg-gradient-to-r from-purple-600 to-pink-600 p-3 font-semibold"
+                  className="rounded-2xl bg-gradient-to-r from-purple-600 to-pink-600 p-3 font-semibold"
                 >
                   Create Reminder
                 </button>
               </div>
 
-              <div className="space-y-4">
+              <div className="mt-5 space-y-3">
                 {reminders.map((reminder, index) => (
                   <div
                     key={`${reminder.title}-${index}`}
                     className="rounded-2xl bg-zinc-900 p-4"
                   >
-                    <div className="flex items-start justify-between gap-4">
+                    <div className="flex items-center justify-between">
                       <div>
-                        <p className="font-semibold text-white">
-                          {reminder.title}
-                        </p>
-
-                        <div className="mt-2 flex flex-wrap items-center gap-2">
-                          <span className="rounded-full bg-purple-500/10 px-3 py-1 text-xs text-purple-300">
-                            {reminder.repeat}
-                          </span>
-
-                          <span className="rounded-full bg-cyan-500/10 px-3 py-1 text-xs text-cyan-300">
-                            {reminder.type}
-                          </span>
-                        </div>
-
-                        <p className="mt-3 text-sm text-zinc-400">
+                        <p>{reminder.title}</p>
+                        <p className="text-xs text-zinc-500">
                           {reminder.time}
                         </p>
                       </div>
 
                       <button
                         onClick={() => toggleReminder(index)}
-                        className={`relative h-7 w-14 rounded-full transition ${
-                          reminder.enabled ? 'bg-green-500' : 'bg-zinc-700'
+                        className={`rounded-full px-3 py-1 text-xs ${
+                          reminder.enabled
+                            ? 'bg-green-600'
+                            : 'bg-zinc-700'
                         }`}
                       >
-                        <div
-                          className={`absolute top-1 h-5 w-5 rounded-full bg-white transition ${
-                            reminder.enabled ? 'left-8' : 'left-1'
-                          }`}
-                        />
+                        {reminder.enabled ? 'ON' : 'OFF'}
                       </button>
                     </div>
-
-                    <p className="mt-4 text-xs text-zinc-500">
-                      {reminder.enabled
-                        ? 'Notifications enabled'
-                        : 'Notifications paused'}
-                    </p>
                   </div>
                 ))}
               </div>
